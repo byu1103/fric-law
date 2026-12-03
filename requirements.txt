@@ -1,3 +1,4 @@
+# Archive-search release 2026-12-03: redeploy the worker to refresh imported search modules.
 streamlit>=1.40,<2
 python-dotenv>=1,<2
 requests>=2.31,<3

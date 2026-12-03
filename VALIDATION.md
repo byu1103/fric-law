@@ -20,6 +20,8 @@ Validation before release:
 - A live public search for **đầu tư Trung Quốc**, interval **2026-11-04 → 2026-12-03**, using only CafeF/VietnamPlus returned **12 original-page date-verified findings** in **11.7 seconds** in this run, including archived dates **November 5, 6, 11, 17, 19, 25 and 30**. All 9 selected archive pages were read; no archive cap/failure warning occurred in that run. Counts and source availability vary. Matching dates/keywords do not establish editorial relevance, factual correctness or legal applicability.
 - No Tavily/AI request, real draft save, approval, Word export, credentials change or WeChat publication was performed. Existing AI provider selection and editorial approval requirements were preserved. Release/deployed verification is recorded separately after the update is observed.
 
+Deployment observation: revision `d00868b5f7e116e32d8890334e2aae5818120816` was pushed to the app's existing `main` branch. Real Chrome then confirmed the live 30-day preset updated to **2026-11-04 → 2026-12-03**. Its first search still reported only RSS diagnostics, indicating the running worker retained an older imported discovery module. A comment-only change to `requirements.txt` requests Community Cloud's full dependency-file redeploy, without changing any dependency constraint. Complete historical-search verification remains pending until that worker refresh is observed. No real editorial data was written during verification.
+
 Earlier records follow for history.
 
 ## AI Box recheck and contextual repair guidance on 2026-10-24
