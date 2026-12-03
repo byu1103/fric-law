@@ -98,8 +98,76 @@ class SearchIntegration(unittest.TestCase):
         post.assert_not_called()
         public.assert_not_called()
 
+    @patch.dict(os.environ, {'TAVILY_API_KEY': 'synthetic-test-key'})
+    @patch('research.requests.post')
+    @patch('research.fetch_evidence')
+    def test_month_interval_passed_to_discovery_and_keeps_verified_older_news(self, fetch, post):
+        start, end = date(2026, 10, 1), date(2026, 10, 31)
+        dates = ('2026-09-30', '2026-10-01', '2026-10-08', '2026-10-31', '2026-11-01')
+        post.return_value.json.return_value = {
+            'results': [{'url': 'https://cafef.vn/' + stamp, 'title': stamp} for stamp in dates]
+        }
+        fetch.side_effect = lambda url: evidence(url.rsplit('/', 1)[-1])
+        hits = research.search_news('đầu tư Trung Quốc', start, end, provider='tavily')
+        self.assertEqual([item['published'] for item in hits], list(dates[1:4]))
+        self.assertEqual(hits.diagnostics['verified_count'], 3)
+        self.assertEqual(hits.diagnostics['outside_count'], 2)
+        payload = post.call_args.kwargs['json']
+        self.assertEqual(payload['start_date'], '2026-09-30')
+        self.assertEqual(payload['end_date'], '2026-11-01')
+
+    @patch.dict(os.environ, {'TAVILY_API_KEY': 'synthetic-test-key'})
+    @patch('research.requests.post')
+    @patch('research.fetch_evidence')
+    def test_no_in_range_originals_never_falls_back_to_proven_outside_news(self, fetch, post):
+        dates = ('2026-10-16', '2026-10-24')
+        post.return_value.json.return_value = {
+            'results': [{'url': 'https://cafef.vn/' + stamp, 'title': stamp} for stamp in dates]
+        }
+        fetch.side_effect = lambda url: evidence(url.rsplit('/', 1)[-1])
+        hits = research.search_news('đầu tư', self.start, self.end, provider='tavily')
+        self.assertEqual(hits, [])
+        self.assertEqual(hits.diagnostics['outside_count'], 2)
+        self.assertEqual(hits.diagnostics['verified_count'], 0)
+        self.assertEqual(hits.diagnostics['returned_count'], 0)
+
+    @patch.dict(os.environ, {'TAVILY_API_KEY': ''})
+    @patch('public_search.discover_public')
+    @patch('research.fetch_evidence')
+    def test_broad_public_interval_keeps_unknown_pending_and_excludes_future_original(self, fetch, public):
+        public.return_value = {
+            'candidates': [
+                {'url': 'https://cafef.vn/historical', 'title': 'Historical'},
+                {'url': 'https://cafef.vn/unknown', 'title': 'Unknown'},
+                {'url': 'https://cafef.vn/unreadable', 'title': 'Unreadable'},
+                {'url': 'https://cafef.vn/future', 'title': 'Future'},
+            ],
+            'diagnostics': {},
+        }
+
+        def original(url):
+            slug = url.rsplit('/', 1)[-1]
+            if slug == 'unreadable':
+                raise ValueError('private upstream detail')
+            return evidence({'historical': '2005-06-03', 'future': '2026-10-24'}.get(slug))
+
+        fetch.side_effect = original
+        hits = research.search_news('đầu tư', date(2000, 1, 1), self.end, provider='public')
+        self.assertEqual([item['date_status'] for item in hits], ['in_range', 'unknown', 'unknown'])
+        self.assertEqual(hits.diagnostics['verified_count'], 1)
+        self.assertEqual(hits.diagnostics['outside_count'], 1)
+        self.assertNotIn('private upstream detail', str(hits))
+
 
 class FetchRegressions(unittest.TestCase):
+    @patch('research._assert_public_dns')
+    @patch('research.requests.get', side_effect=requests.exceptions.SSLError('Untrusted certificate'))
+    def test_untrusted_source_certificate_is_not_retried_without_tls_verification(self, get, dns):
+        with self.assertRaisesRegex(ValueError, 'Không tải được trang nguồn'):
+            research.fetch_evidence('https://cafef.vn/original')
+        get.assert_called_once()
+        self.assertTrue(get.call_args.kwargs.get('verify', True))
+
     @patch('research._assert_public_dns')
     @patch('research.requests.get')
     def test_same_page_www_alias_verified_and_short_legal_lines_preserved(self, get, dns):

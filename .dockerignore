@@ -6,6 +6,7 @@
 !core.py
 !research.py
 !public_search.py
+!historical_search.py
 !publication_dates.py
 !settings.py
 !google_docs_sync.py

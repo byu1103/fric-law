@@ -1,6 +1,26 @@
 # Validation record
 
-Updated locally on 2026-10-24 (Asia/Shanghai) in the existing project at `/Users/macbook1/Documents/Job/Fric Law/FRIC_LAW_Content_Studio`.
+Updated locally on 2026-12-03 (Asia/Shanghai) in the existing project, now at `/Users/macbook1/Documents/Fric Law/FRIC_LAW_Content_Studio`. Earlier records retain their original paths and dates.
+
+## Month-range search repair on 2026-12-03
+
+The deployed app is `https://fric-law.streamlit.app/`, backed by `byu1103/fric-law`, branch `main`. The starting revision was `afe358e557237e58eee4f05e0e1c7d1050acd5ee`. The remote source and current checkout contained the same faulty date-preset implementation. Real Chrome on the app's observed inner route `/~/+/` reproduced it: choosing 30 days left **2026-11-27 → 2026-12-03** unchanged. The Streamlit Community shell embeds the app in an iframe; waiting for form fields in the outer shell alone did not inspect the actual app.
+
+Two independent problems were repaired:
+
+- Preset callbacks now set the keyed date values before widget creation. Seven/30/90-day, year and broad presets apply their actual dates; manual changes select the custom preset and survive navigation/rerenders. The selected inclusive interval/day count and the previous-search snapshot remain explicit until the user searches again.
+- Public RSS/index discovery only exposed recent items. Added bounded historical discovery from real dated **CafeF and VietnamPlus** sitemap indexes, selected by encoded archive period rather than `lastmod`. It runs alongside RSS for intervals longer than seven inclusive days or beginning before the current seven-day window. Current recent week/day searches keep the fast RSS path. A reserved candidate share prevents recent feeds from crowding out archived candidates. The limit is 8 archive pages per publisher, 8 MB per page and roughly 30 seconds for archive discovery; incomplete reads/caps are reported. The advertised VnExpress and Báo Đầu Tư archive children did not return valid article XML in live checks, so they are not claimed as supported historical sources.
+
+Original-page verification still determines the date. Removed a broad-range shortcut that marked unknown/failing sources as inside the range and a fallback that returned proven outside-range items when no matching-date news existed. Unknown dates remain pending, and both interval boundaries remain enforced. The style guide now treats seven days as the default and follows the editor's selected interval. Certificate failures no longer cause requests to disable TLS verification. Also repaired an existing missing `urlsplit` import that broke manual URL saving when no title could be fetched, and retained the formatting helper's behavior while placing it after imports for lint.
+
+Validation before release:
+
+- **277 tests passed**, no failures or skips, in **35.114 seconds**. Includes 25 editorial UI smoke tests, 31 public-discovery tests and 15 historical-discovery tests. Date tests cover preset-to-backend propagation, custom-date persistence, stale result labels, historical single-day/week/month selection, original-date boundaries, pending failures, archive quotas and safe partial failures. Tests use temporary databases/Word files; new discovery fixtures do not call real providers.
+- Whole-project Ruff lint passed. Formatting passed for all 11 modified Python files; compileall, `pip check`, macOS command syntax and `git diff --check` passed. The existing Docker source allowlist includes the new history module; no Docker image build was performed for this Streamlit deployment.
+- A live public search for **đầu tư Trung Quốc**, interval **2026-11-04 → 2026-12-03**, using only CafeF/VietnamPlus returned **12 original-page date-verified findings** in **11.7 seconds** in this run, including archived dates **November 5, 6, 11, 17, 19, 25 and 30**. All 9 selected archive pages were read; no archive cap/failure warning occurred in that run. Counts and source availability vary. Matching dates/keywords do not establish editorial relevance, factual correctness or legal applicability.
+- No Tavily/AI request, real draft save, approval, Word export, credentials change or WeChat publication was performed. Existing AI provider selection and editorial approval requirements were preserved. Release/deployed verification is recorded separately after the update is observed.
+
+Earlier records follow for history.
 
 ## AI Box recheck and contextual repair guidance on 2026-10-24
 

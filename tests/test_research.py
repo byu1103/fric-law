@@ -241,6 +241,35 @@ class SearchGateTests(unittest.TestCase):
         self.assertNotIn('secret', actual[0]['verification_error'])
 
     @patch('research.fetch_evidence')
+    def test_old_start_does_not_verify_unknown_or_failed_original(self, fetch):
+        source = hit('https://chinhphu.vn/unknown', 'Ngày đăng chưa được xác minh')
+        for source_page in (page(None), ValueError('private upstream detail')):
+            with self.subTest(failed=isinstance(source_page, Exception)):
+                fetch.side_effect = source_page if isinstance(source_page, Exception) else None
+                fetch.return_value = source_page
+                actual = research._verify_hit(source, date(2000, 1, 1), self.end)
+                self.assertEqual(actual['date_status'], 'unknown')
+                self.assertFalse(actual['date_verified'])
+                self.assertIsNone(actual['published'])
+                self.assertEqual(actual['date_label'], 'Cần xác minh ngày đăng')
+                self.assertNotIn('private upstream detail', str(actual))
+
+    @patch('research.fetch_evidence')
+    def test_old_start_still_enforces_both_selected_boundaries(self, fetch):
+        start = date(2000, 1, 1)
+        for published, expected in (
+            ('1999-12-31', 'outside'),
+            ('2000-01-01', 'in_range'),
+            ('2005-06-03', 'in_range'),
+            ('2026-10-22', 'in_range'),
+            ('2026-10-23', 'outside'),
+        ):
+            with self.subTest(published=published):
+                fetch.return_value = page(published)
+                actual = research._verify_hit(hit('https://chinhphu.vn/archive', 'Archive'), start, self.end)
+                self.assertEqual(actual['date_status'], expected)
+
+    @patch('research.fetch_evidence')
     @patch('research.requests.post')
     def test_selected_domains_rechecked_and_tracking_duplicates_fetched_once(self, post, fetch):
         post.return_value.json.return_value = {

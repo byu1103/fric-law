@@ -71,6 +71,15 @@ class TestFricCore(unittest.TestCase):
         core.update_source(other, published='2026-10-21')
         self.assertFalse(core.get_sources([other])[0]['date_verified'])
 
+    def test_manual_url_without_title_survives_blocked_source_and_stays_unverified(self):
+        with patch('research.fetch_evidence', side_effect=ValueError('Source unavailable')):
+            sid = core.store_source({'url': 'https://cafef.vn/manual-source.chn'})
+        source = core.get_sources([sid])[0]
+        self.assertEqual(source['title'], 'cafef.vn - manual-source.chn')
+        self.assertEqual(source['text'], '')
+        self.assertIsNone(source['published'])
+        self.assertFalse(source['date_verified'])
+
     def test_direct_export_requires_claim_reviews_and_both_approvals(self):
         aid = self.draft()
         with self.assertRaises(ValueError):

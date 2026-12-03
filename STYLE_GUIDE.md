@@ -27,7 +27,7 @@ Derived from the user-provided Planning.docx, week1.1.docx, week1.2.docx, week1.
 - 参考来源: all original source URLs, document titles, issue dates, access date.
 
 ## Evidence and source rules
-- Apply STRICT 7-day window for NEW news by **original publication date**, not search indexing or article modification date. Unknown dates = awaiting verification. An older legal instrument may be referenced as BACKGROUND if still current; label it clearly rather than claiming it was issued this week.
+- Apply the editor's selected inclusive date window by **original publication date**, not search indexing or article modification date. The default is seven calendar days through today in Asia/Ho_Chi_Minh; 30-day, 90-day and custom windows must retain the dates selected by the editor. Unknown dates = awaiting verification. An older legal instrument may be referenced as BACKGROUND if still current; label it clearly rather than claiming it was issued within the selected period.
 - Prefer primary legal source (vanban.chinhphu.vn, congbao.chinhphu.vn, national legal DB, ministry or SBV) for precise claims, and crosscheck amendments, replacements, transitional provisions and effective dates against current texts. Press stories are discovery evidence, not authority for legal interpretation.
 - Preserve amounts, percentages, dates, proper nouns and legal article numbers exactly; if unverified, write [待核实]. Don't invent any of them.
 - An article must cite [S1], [S2], etc. right after the claim and list original URLs at the end. The text must not be copied at length from a news article.

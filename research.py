@@ -439,14 +439,9 @@ def fetch_evidence(url):
         retrieval_url = url
         for attempt in range(3):
             _assert_public_dns(urlsplit(retrieval_url).hostname)
-            try:
-                response = requests.get(
-                    retrieval_url, headers=headers, timeout=(4, 8), allow_redirects=False, stream=True
-                )
-            except requests.exceptions.SSLError:
-                response = requests.get(
-                    retrieval_url, headers=headers, timeout=(4, 8), allow_redirects=False, stream=True, verify=False
-                )
+            response = requests.get(
+                retrieval_url, headers=headers, timeout=(4, 8), allow_redirects=False, stream=True
+            )
             if not (response.is_redirect or response.is_permanent_redirect):
                 break
             location = response.headers.get('Location')
@@ -551,10 +546,7 @@ def _verify_hit(hit, start, end):
         page = fetch_evidence(hit['url'])
         result.update(page)
         pub = date.fromisoformat(page['published']) if page.get('published') else None
-        is_all_time = bool(start is None or (isinstance(start, date) and start <= date(2020, 1, 1)))
-        if is_all_time:
-            result['date_status'] = 'in_range'
-        elif pub:
+        if pub:
             result['date_status'] = 'in_range' if start <= pub <= end else 'outside'
         else:
             result['date_status'] = 'unknown'
@@ -567,7 +559,7 @@ def _verify_hit(hit, start, end):
                 'published': None,
                 'date_verified': False,
                 'date_evidence': None,
-                'date_status': 'in_range' if (start is None or (isinstance(start, date) and start <= date(2020, 1, 1))) else 'unknown',
+                'date_status': 'unknown',
                 'text': '',
                 'verification_error': 'Chưa xác minh được ngày đăng gốc/nội dung tại trang nguồn.',
             }
@@ -726,12 +718,10 @@ def search_news(query, start: date, end: date, domains=None, max_results=20, pro
         with ThreadPoolExecutor(max_workers=min(6, len(candidates))) as pool:
             results = list(pool.map(lambda hit: _verify_hit(hit, start, end), candidates))
     diagnostics['outside_count'] = sum(x['date_status'] == 'outside' for x in results)
-    is_all_time = bool(start is None or (isinstance(start, date) and start <= date(2020, 1, 1)))
-    if is_all_time:
-        findings = results
-    else:
-        in_range = [x for x in results if x['date_status'] != 'outside']
-        findings = in_range if in_range else results
+    # An old lower bound broadens discovery, never bypasses proof or the end
+    # date. Keep unknown dates available for review and exclude proven outsiders
+    # even when no candidate survives the selected interval.
+    findings = [x for x in results if x['date_status'] != 'outside']
     diagnostics['verified_count'] = sum(x['date_status'] == 'in_range' for x in findings)
     diagnostics['returned_count'] = len(findings)
     diagnostics['elapsed_seconds'] = round(time.monotonic() - began, 1)

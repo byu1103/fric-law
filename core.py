@@ -11,6 +11,7 @@ import tempfile
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from docx import Document
 from docx.oxml import OxmlElement
@@ -170,12 +171,13 @@ def store_source(item, category=''):
     if not title or not text:
         try:
             from research import fetch_evidence
+
             evidence = fetch_evidence(url)
             if not text and evidence.get('text'):
                 text = evidence['text']
                 item['text'] = text
             if not title:
-                lines = [l.strip() for l in text.splitlines() if len(l.strip()) >= 5]
+                lines = [line.strip() for line in text.splitlines() if len(line.strip()) >= 5]
                 if lines:
                     title = lines[0][:200]
             if evidence.get('published') and not item.get('published'):
@@ -341,7 +343,9 @@ def clean_editorial_text(text: str) -> str:
         cleaned = re.sub(r'_{1,3}(.*?)_{1,3}', r'\1', cleaned)
         cleaned = re.sub(r'^\s*\*\s+', '- ', cleaned)
         cleaned = cleaned.strip()
-        if (cleaned.startswith('"') and cleaned.endswith('"')) or (cleaned.startswith('“') and cleaned.endswith('”')):
+        if (cleaned.startswith('"') and cleaned.endswith('"')) or (
+            cleaned.startswith('“') and cleaned.endswith('”')
+        ):
             cleaned = cleaned[1:-1].strip()
         lines.append(cleaned)
 
@@ -361,7 +365,8 @@ def generate_article(category, chosen, custom=''):
         raise ValueError('Chuyên mục pháp lý cần ít nhất một nguồn chính thức từ cơ quan nhà nước.')
     guide, task = article_prompt(category, chosen, custom)
     draft = draft_text(
-        instructions='Bạn là biên tập viên cao cấp FRIC LAW viết tiếng Trung giản thể. Viết hoàn chỉnh, không dùng ký tự Markdown (#, *), xuất bản trực tiếp.\n' + guide,
+        instructions='Bạn là biên tập viên cao cấp FRIC LAW viết tiếng Trung giản thể. Viết hoàn chỉnh, không dùng ký tự Markdown (#, *), xuất bản trực tiếp.\n'
+        + guide,
         input=task,
     )
     return clean_editorial_text(draft)

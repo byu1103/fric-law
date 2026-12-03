@@ -22,7 +22,7 @@ RUN python -m pip install --no-cache-dir -r /app/requirements.txt
 
 # Only application sources enter the image. Local databases, .env and OAuth files
 # are excluded both here and by the restrictive .dockerignore allowlist.
-COPY app.py core.py research.py public_search.py publication_dates.py settings.py \
+COPY app.py core.py research.py public_search.py historical_search.py publication_dates.py settings.py \
     google_docs_sync.py visuals.py access_control.py ai_client.py STYLE_GUIDE.md /app/
 COPY deploy/entrypoint.py /app/deploy/entrypoint.py
 

@@ -8,7 +8,7 @@ original page to prove publication dates. No feed result verifies legal claims.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import re
 from threading import Lock
 import time
@@ -67,6 +67,7 @@ _ERROR_LABELS = {
     'access_blocked': 'Máy chủ chặn yêu cầu đọc tự động.',
     'empty_index': 'Trang không cung cấp danh sách bài đọc được (có thể cần JavaScript).',
     'invalid_feed': 'Nguồn RSS không trả về dữ liệu XML được hỗ trợ.',
+    'invalid_archive': 'Kho lưu trữ không cung cấp XML sitemap hợp lệ.',
     'redirect_blocked': 'Nguồn chuyển hướng ngoài máy chủ được duyệt.',
     'oversized': 'Nguồn vượt giới hạn dung lượng đọc.',
     'unavailable': 'Chưa đọc được dữ liệu từ nguồn.',
@@ -274,7 +275,7 @@ def _failure(source, error):
     return result
 
 
-def _request(url, deadline):
+def _request(url, deadline, *, max_bytes=_MAX_BYTES):
     # Import at call time: research owns the one approved-domain/DNS policy.
     from research import _assert_public_dns, canonical, domain_of
 
@@ -318,19 +319,6 @@ def _request(url, deadline):
                     continue
                 break
             except requests.exceptions.SSLError:
-                if host and host.endswith('.gov.vn'):
-                    try:
-                        response = requests.get(
-                            url,
-                            headers=_HEADERS,
-                            timeout=(min(3, remaining), min(6, remaining)),
-                            allow_redirects=False,
-                            stream=True,
-                            verify=False,
-                        )
-                        break
-                    except Exception:
-                        pass
                 raise
             except (requests.Timeout, requests.ConnectionError):
                 if attempt or deadline - time.monotonic() < 1:
@@ -353,7 +341,7 @@ def _request(url, deadline):
                 if time.monotonic() > deadline:
                     raise PublicSourceError('timeout')
                 total += len(chunk)
-                if total > _MAX_BYTES:
+                if total > max_bytes:
                     raise PublicSourceError('oversized')
                 chunks.append(chunk)
             return b''.join(chunks), url
@@ -430,10 +418,16 @@ def _is_article_url(url):
     if host == 'vcci.com.vn':
         return '/tin-tuc/' in path or bool(re.search(r'-\d+\.html$', path))
     if host in ('mpi.gov.vn', 'moj.gov.vn', 'customs.gov.vn'):
-        return bool(re.search(r'\.(?:aspx|html|htm|jsp)', path)) and path not in ('/', '/default.aspx', '/index.jsp')
+        return bool(re.search(r'\.(?:aspx|html|htm|jsp)', path)) and path not in (
+            '/',
+            '/default.aspx',
+            '/index.jsp',
+        )
     if host in ('tuoitre.vn', 'dantri.com.vn', 'vietnamnet.vn'):
         return bool(re.search(r'-\d+\.htm', path))
-    return bool(re.search(r'-\d+\.html?$', path)) or (len(path.strip('/').split('/')) >= 2 and not path.endswith(('.css', '.js', '.png', '.jpg', '.svg')))
+    return bool(re.search(r'-\d+\.html?$', path)) or (
+        len(path.strip('/').split('/')) >= 2 and not path.endswith(('.css', '.js', '.png', '.jpg', '.svg'))
+    )
 
 
 def _parse_index(raw, base_url):
@@ -481,7 +475,7 @@ def discover_public(query, start, end, domains, max_results=20):
     no account or secret. Partial failures never conceal surviving candidates.
     The date interval is validated but never enforced from a feed timestamp.
     """
-    from research import _allowed_host, _normalise_domains, canonical, domain_of
+    from research import _allowed_host, _normalise_domains, canonical, domain_of, today_vn
 
     if not isinstance(query, str) or not 2 <= len(query.strip()) <= 500 or '\x00' in query:
         raise ValueError('Từ khóa cần từ 2 đến 500 ký tự.')
@@ -513,6 +507,15 @@ def discover_public(query, start, end, domains, max_results=20):
     if unsupported:
         diagnostics['warnings'].append('Chưa có bộ đọc công khai cho: ' + ', '.join(unsupported) + '.')
     deadline = time.monotonic() + _SCAN_SECONDS
+    history_pool = history_future = None
+    history_deadline = time.monotonic() + 30
+    if (end - start).days >= 7 or start < today_vn() - timedelta(days=6):
+        from historical_search import discover_historical
+
+        history_pool = ThreadPoolExecutor(max_workers=1)
+        history_future = history_pool.submit(
+            discover_historical, query, start, end, selected, max_results, history_deadline
+        )
     pool = ThreadPoolExecutor(max_workers=min(12, len(sources) or 1))
     jobs = {pool.submit(_read_source, source, deadline): source for source in sources}
     items = []
@@ -593,13 +596,50 @@ def discover_public(query, start, end, domains, max_results=20):
         in_range_hint = bool(hint and start <= hint <= end)
         return (-item['_match_score'], not in_range_hint, -(hint.toordinal() if hint else 0), item['url'])
 
+    historical = []
+    if history_future is not None:
+        try:
+            archive = history_future.result(timeout=max(0.01, history_deadline - time.monotonic()) + 0.2)
+            historical = archive.get('candidates') or []
+            history_diagnostics = archive.get('diagnostics') or {}
+            diagnostics.update(
+                {key: value for key, value in history_diagnostics.items() if key != 'warnings'}
+            )
+            diagnostics['warnings'].extend(history_diagnostics.get('warnings') or [])
+            diagnostics['coverage_note'] += ' ' + history_diagnostics.get('archive_coverage_note', '')
+        except (ValueError, OSError, requests.RequestException, TimeoutError):
+            diagnostics['warnings'].append(
+                'Kho lưu trữ chưa hoàn tất; vẫn giữ kết quả từ RSS/mục tin hiện có.'
+            )
+        finally:
+            history_future.cancel()
+            history_pool.shutdown(wait=False, cancel_futures=True)
     unique = {}
     for item in sorted(items, key=ordering):
         unique.setdefault(item['url'], item)
-    candidates = list(unique.values())[: min(max_results, 40)]
+    limit = min(max_results, 40)
+    # Reserve room for dated archives; otherwise a busy latest feed could fill
+    # every verification slot even when a month of history was requested.
+    archive_slots = min(len(historical), max(1, limit // 2)) if historical else 0
+    candidates = list(unique.values())[: limit - archive_slots]
+    seen = {item['url'] for item in candidates}
+    for item in historical:
+        if item['url'] not in seen:
+            candidates.append(item)
+            seen.add(item['url'])
+        if len(candidates) >= limit:
+            break
+    for item in unique.values():
+        if len(candidates) >= limit:
+            break
+        if item['url'] not in seen:
+            candidates.append(item)
+            seen.add(item['url'])
     for candidate in candidates:
         candidate.pop('_match_score', None)
     diagnostics['candidate_count'] = len(candidates)
-    diagnostics['matched_before_limit'] = len(unique)
+    diagnostics['matched_before_limit'] = len(unique) + len(
+        {item['url'] for item in historical} - set(unique)
+    )
     diagnostics['providers_succeeded'].sort()
     return {'candidates': candidates, 'diagnostics': diagnostics}

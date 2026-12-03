@@ -3,7 +3,7 @@
 import os
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -109,6 +109,81 @@ class TestEditorialAppSmoke(unittest.TestCase):
             },
         ]
 
+    def test_date_presets_update_actual_inputs_and_thirty_day_search_request(self):
+        today = date(2026, 12, 3)
+        with patch('core.today_vn', return_value=today), patch('research.today_vn', return_value=today):
+            app = self.app()
+            for preset, expected in (
+                ('30 ngày gần đây', today - timedelta(days=29)),
+                ('90 ngày gần đây', today - timedelta(days=89)),
+                ('1 năm gần đây', today - timedelta(days=365)),
+                ('Tất cả thời gian (Không giới hạn)', date(2000, 1, 1)),
+                ('7 ngày gần đây', today - timedelta(days=6)),
+            ):
+                with self.subTest(preset=preset):
+                    app.selectbox(key='search_date_preset').set_value(preset).run()
+                    self.assertFalse(app.exception, str(app.exception))
+                    self.assertEqual(app.date_input(key='search_start').value, expected)
+                    self.assertEqual(app.date_input(key='search_end').value, today)
+                    self.assertFalse(any('default value' in item.value for item in app.warning))
+            app.selectbox(key='search_date_preset').set_value('30 ngày gần đây').run()
+            self.assertTrue(any('30 ngày lịch' in item.value for item in app.caption))
+            with patch('core.search_news', return_value=[]) as search:
+                app.button(key='run_search').click().run()
+            self.assertFalse(app.exception, str(app.exception))
+            self.assertEqual(search.call_args.args[1:3], (today - timedelta(days=29), today))
+            self.assertEqual(app.session_state['search_window'], ('2026-11-04', '2026-12-03'))
+
+    def test_manual_search_dates_select_custom_and_survive_navigation_and_rerenders(self):
+        app = self.app()
+        today = core.today_vn()
+        start, end = today - timedelta(days=47), today - timedelta(days=12)
+        app.selectbox(key='search_date_preset').set_value('30 ngày gần đây').run()
+        app.date_input(key='search_start').set_value(start).run()
+        app.date_input(key='search_end').set_value(end).run()
+        self.assertFalse(app.exception, str(app.exception))
+        self.assertEqual(app.selectbox(key='search_date_preset').value, 'Tùy chọn ngày cụ thể')
+        app.text_input(key='search_query').set_value('khu công nghiệp').run()
+        app.selectbox(key='search_provider').set_value('Nguồn công khai · không cần khóa').run()
+        self.page(app, PAGES[1])
+        self.page(app, PAGES[0])
+        self.assertEqual(app.date_input(key='search_start').value, start)
+        self.assertEqual(app.date_input(key='search_end').value, end)
+        self.assertEqual(app.selectbox(key='search_date_preset').value, 'Tùy chọn ngày cụ thể')
+        with patch('core.search_news', return_value=[]) as search:
+            app.button(key='run_search').click().run()
+        self.assertEqual(search.call_args.args[1:3], (start, end))
+        app.selectbox(key='search_date_preset').set_value('90 ngày gần đây').run()
+        self.page(app, PAGES[1])
+        self.page(app, PAGES[0])
+        self.assertEqual(app.selectbox(key='search_date_preset').value, '90 ngày gần đây')
+        self.assertEqual(app.date_input(key='search_start').value, today - timedelta(days=89))
+
+    def test_date_filter_change_keeps_old_result_window_until_explicit_new_search(self):
+        app = self.app()
+        old_window = (str(core.today_vn() - timedelta(days=6)), str(core.today_vn()))
+        with patch('core.search_news', return_value=self.public_hits()) as search:
+            app.button(key='run_search').click().run()
+            app.selectbox(key='search_date_preset').set_value('30 ngày gần đây').run()
+            search.assert_called_once()
+            self.assertEqual(app.session_state['search_window'], old_window)
+            self.assertTrue(any('Bộ lọc đã thay đổi' in item.value for item in app.info))
+            self.assertTrue(
+                any(
+                    f'Kết quả của lần tìm: {old_window[0]} → {old_window[1]}' in item.value
+                    for item in app.caption
+                )
+            )
+            app.button(key='run_search').click().run()
+            self.assertEqual(search.call_count, 2)
+            self.assertEqual(search.call_args.args[1], core.today_vn() - timedelta(days=29))
+        self.assertFalse(app.exception, str(app.exception))
+        self.assertFalse(any('Bộ lọc đã thay đổi' in item.value for item in app.info))
+        self.assertEqual(
+            app.session_state['search_window'],
+            (str(core.today_vn() - timedelta(days=29)), str(core.today_vn())),
+        )
+
     def test_all_public_sources_unavailable_does_not_claim_no_matching_news(self):
         app = self.app()
         findings = SearchResults(
@@ -124,6 +199,26 @@ class TestEditorialAppSmoke(unittest.TestCase):
         self.assertFalse(app.exception, str(app.exception))
         self.assertTrue(any('chưa thể kết luận không có tin phù hợp' in item.value for item in app.warning))
         self.assertFalse(any('Không tìm thấy nguồn phù hợp' in item.value for item in app.info))
+
+    def test_readable_archive_with_no_matches_is_not_reported_as_all_sources_unavailable(self):
+        app = self.app()
+        app.selectbox(key='search_date_preset').set_value('30 ngày gần đây').run()
+        findings = SearchResults(
+            [],
+            diagnostics={
+                'provider': 'public',
+                'failed_sources': [{'domain': 'cafef.vn', 'url': 'https://cafef.vn/vi-mo-dau-tu.rss'}],
+                'providers_succeeded': [],
+                'archive_pages_attempted': 2,
+                'archive_pages_read': 2,
+            },
+        )
+        with patch('core.search_news', return_value=findings):
+            app.button(key='run_search').click().run()
+        self.assertFalse(app.exception, str(app.exception))
+        self.assertTrue(any('Kho lưu trữ: đã đọc 2/2' in item.value for item in app.caption))
+        self.assertFalse(any('Chưa truy cập được dữ liệu' in item.value for item in app.warning))
+        self.assertTrue(any('Chưa tìm thấy trong phần nguồn công khai' in item.value for item in app.info))
 
     def test_public_search_save_source_and_preserve_editor_filters(self):
         app = self.app()

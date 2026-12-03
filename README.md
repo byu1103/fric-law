@@ -2,12 +2,20 @@
 
 Local Streamlit newsroom for a Vietnam law firm writing for investors from China. The Vietnamese dashboard preserves the existing five-step workflow: research → evidence → Simplified Chinese draft → human review → append to one master. It never posts to WeChat.
 
+## Tìm tin trong một tháng
+
+Trong **Tìm tin → Khoảng thời gian**, chọn **30 ngày gần đây**. Hai ô **Từ ngày / Đến ngày** cập nhật ngay và hiển thị đủ 30 ngày lịch, tính cả hôm nay theo Asia/Ho_Chi_Minh. Muốn tìm đúng một tháng lịch (ví dụ 01/11–30/11), sửa trực tiếp hai ô ngày; lựa chọn chuyển sang **Tùy chọn ngày cụ thể**. Sau khi đổi bộ lọc, bấm **Tìm & xếp hạng tin**; kết quả cũ vẫn ghi rõ khoảng ngày của lần tìm trước cho đến lúc tìm lại.
+
+Tìm kiếm công khai bổ sung kho sitemap theo ngày/tháng của **CafeF và VietnamPlus** khi khoảng chọn dài hơn 7 ngày hoặc bắt đầu trước tuần tin hiện tại. Vì vậy một ngày/tuần trong quá khứ cũng dùng kho lưu trữ. Không cần khóa tìm kiếm cho hai kho này. Chọn cả hai trong danh sách nguồn để tăng khả năng tìm được tin cũ. RSS của các nguồn khác chủ yếu chứa tin mới nhất; chọn 30/90 ngày không tạo ra kho lịch sử cho một nguồn chưa hỗ trợ. Bộ đọc giới hạn 8 trang kho mỗi nguồn, 8 MB mỗi trang và khoảng 30 giây cho phần kho lưu trữ; khoảng lớn hoặc kho lỗi có thể chỉ trả một phần kết quả và sẽ được ghi rõ. Tavily vẫn là kết nối tùy chọn nếu đã cấu hình.
+
+Ngày trong tên sitemap hoặc `lastmod` chỉ dùng tìm ứng viên. Từng bài vẫn phải được mở để chứng minh **ngày đăng gốc** nằm trong khoảng đã chọn; thiếu chứng cứ thì nằm ở hàng chờ xác minh. Nếu không có tin hợp lệ, ứng dụng không đưa tin đã chứng minh ngoài khoảng trở lại danh sách kết quả.
+
 ## Run on macOS
 
 The existing scaffold on this Mac is at the path below; the originally mentioned Downloads path was absent.
 
 ```bash
-cd "/Users/macbook1/Documents/Job/Fric Law/FRIC_LAW_Content_Studio"
+cd "/Users/macbook1/Documents/Fric Law/FRIC_LAW_Content_Studio"
 .venv/bin/python run_local.py start --open-browser
 ```
 
@@ -38,7 +46,7 @@ The terminal prints the actual local URL. Port 8501 is explicitly selected above
 Chưa có tài khoản hosting: làm theo [hướng dẫn triển khai từng bước](HUONG_DAN_DEPLOY_24_7.md). Thư mục mã sạch đã chuẩn bị tại `~/Documents/FRIC_LAW_Deploy_Source`; thư mục này không chứa khóa, DB hoặc bản thảo.
 
 ```bash
-cd "/Users/macbook1/Documents/Job/Fric Law/FRIC_LAW_Content_Studio"
+cd "/Users/macbook1/Documents/Fric Law/FRIC_LAW_Content_Studio"
 .venv/bin/python run_share.py install
 .venv/bin/python run_share.py start --vpn-dns
 .venv/bin/python run_share.py status
@@ -75,7 +83,7 @@ Khóa/model mới áp dụng trên lần render tiếp theo, không cần restar
 Cách thay thế trên Mac: nháy đúp `connect_ai_mac.command`, hoặc chạy trong Terminal:
 
 ```bash
-cd "/Users/macbook1/Documents/Job/Fric Law/FRIC_LAW_Content_Studio"
+cd "/Users/macbook1/Documents/Fric Law/FRIC_LAW_Content_Studio"
 .venv/bin/python setup_ai.py
 ```
 
@@ -154,7 +162,7 @@ Maps require an explicitly supplied latitude/longitude, a reviewed allowed-sourc
 python -m pip check
 python -m ruff check .
 python -m ruff format --check .
-python -m compileall -q app.py core.py ai_client.py research.py public_search.py publication_dates.py settings.py setup_ai.py run_local.py run_share.py access_control.py google_docs_sync.py visuals.py deploy tests
+python -m compileall -q app.py core.py ai_client.py research.py public_search.py historical_search.py publication_dates.py settings.py setup_ai.py run_local.py run_share.py access_control.py google_docs_sync.py visuals.py deploy tests
 python -m unittest discover -s tests -v
 ```
 

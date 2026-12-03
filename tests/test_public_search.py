@@ -20,6 +20,14 @@ RSS = b"""<?xml version="1.0"?><rss version="2.0"><channel>
 class PublicSearchTests(unittest.TestCase):
     def setUp(self):
         self.start, self.end = date(2026, 10, 17), date(2026, 10, 23)
+        # These fixed fixtures predate today. Historical discovery is isolated
+        # so transport/parser unit tests cannot accidentally contact archives.
+        history_patch = patch(
+            'historical_search.discover_historical',
+            return_value={'candidates': [], 'diagnostics': {}},
+        )
+        self.history = history_patch.start()
+        self.addCleanup(history_patch.stop)
 
     def _discover(self, query='đầu tư Trung Quốc', domains=None, max_results=20):
         return public.discover_public(
@@ -29,6 +37,52 @@ class PublicSearchTests(unittest.TestCase):
             domains or ['vnexpress.net'],
             max_results,
         )
+
+    def test_untrusted_government_certificate_never_disables_tls_verification(self):
+        with (
+            patch('research._assert_public_dns'),
+            patch.object(
+                public.requests, 'get', side_effect=requests.exceptions.SSLError('Untrusted')
+            ) as get,
+        ):
+            with self.assertRaises(requests.exceptions.SSLError):
+                public._request('https://baochinhphu.vn/home.rss', public.time.monotonic() + 5)
+        self.assertTrue(get.called)
+        self.assertTrue(all(call.kwargs.get('verify', True) for call in get.call_args_list))
+
+    def test_current_seven_days_keeps_latest_feed_fast_path(self):
+        self.start, self.end = date(2026, 11, 27), date(2026, 12, 3)
+        with (
+            patch('research.today_vn', return_value=self.end),
+            patch.object(public, '_read_source', return_value=('vnexpress.net', [])),
+        ):
+            self._discover()
+        self.history.assert_not_called()
+
+    def test_historical_single_day_and_seven_days_use_archives_with_exact_dates(self):
+        for start, end in (
+            (date(2026, 11, 1), date(2026, 11, 1)),
+            (date(2026, 11, 1), date(2026, 11, 7)),
+        ):
+            with self.subTest(start=start, end=end):
+                self.start, self.end = start, end
+                self.history.reset_mock()
+                with (
+                    patch('research.today_vn', return_value=date(2026, 12, 3)),
+                    patch.object(public, '_read_source', return_value=('vnexpress.net', [])),
+                ):
+                    self._discover()
+                self.history.assert_called_once()
+                self.assertEqual(self.history.call_args.args[1:3], (start, end))
+
+    def test_recent_single_day_does_not_start_historical_scan(self):
+        self.start = self.end = date(2026, 12, 1)
+        with (
+            patch('research.today_vn', return_value=date(2026, 12, 3)),
+            patch.object(public, '_read_source', return_value=('vnexpress.net', [])),
+        ):
+            self._discover()
+        self.history.assert_not_called()
 
     def test_rss_dates_remain_unverified_discovery_hints(self):
         entries = public._parse_feed(RSS, 'https://vnexpress.net/rss/kinh-doanh.rss')

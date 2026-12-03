@@ -11,44 +11,6 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-def clean_editorial_text(text: str) -> str:
-    """Format and clean generated content; strip raw markdown markers (#, *, **), quotes, and inline [S1] annotations."""
-    if not isinstance(text, str) or not text.strip():
-        return text or ''
-
-    # Check if there is a '参考来源' or '资料来源' section at the end
-    ref_idx = -1
-    for marker in ('参考来源', '资料来源', '参考资料', 'Sources:'):
-        idx = text.rfind(marker)
-        if idx != -1 and (ref_idx == -1 or idx > ref_idx):
-            ref_idx = idx
-
-    if ref_idx != -1:
-        body_part = text[:ref_idx]
-        ref_part = text[ref_idx:]
-    else:
-        body_part = text
-        ref_part = ''
-
-    # Clean inline annotations like [S1], [S2] from the body text
-    body_part = re.sub(r'\s*\[S\d+\]', '', body_part)
-    body_part = re.sub(r'\s*\[待核实[^\]]*\]', '', body_part)
-
-    combined = body_part + ref_part
-    lines = []
-    for line in combined.splitlines():
-        cleaned = re.sub(r'^\s*#{1,6}\s*', '', line)
-        cleaned = re.sub(r'\*{1,3}(.*?)\*{1,3}', r'\1', cleaned)
-        cleaned = re.sub(r'_{1,3}(.*?)_{1,3}', r'\1', cleaned)
-        cleaned = re.sub(r'^\s*\*\s+', '- ', cleaned)
-        cleaned = cleaned.strip()
-        if (cleaned.startswith('"') and cleaned.endswith('"')) or (cleaned.startswith('“') and cleaned.endswith('”')):
-            cleaned = cleaned[1:-1].strip()
-        lines.append(cleaned)
-
-    cleaned_body = '\n'.join(lines)
-    cleaned_body = re.sub(r'\n{3,}', '\n\n', cleaned_body)
-    return cleaned_body.strip()
 
 from access_control import require_access, remote_access_required
 from ai_client import AIServiceError, check_ai_connection
@@ -103,6 +65,49 @@ from research import (  # noqa: E402
     search_provider_status,
 )
 
+
+def clean_editorial_text(text: str) -> str:
+    """Format and clean generated content; strip raw markdown markers (#, *, **), quotes, and inline [S1] annotations."""
+    if not isinstance(text, str) or not text.strip():
+        return text or ''
+
+    # Check if there is a '参考来源' or '资料来源' section at the end
+    ref_idx = -1
+    for marker in ('参考来源', '资料来源', '参考资料', 'Sources:'):
+        idx = text.rfind(marker)
+        if idx != -1 and (ref_idx == -1 or idx > ref_idx):
+            ref_idx = idx
+
+    if ref_idx != -1:
+        body_part = text[:ref_idx]
+        ref_part = text[ref_idx:]
+    else:
+        body_part = text
+        ref_part = ''
+
+    # Clean inline annotations like [S1], [S2] from the body text
+    body_part = re.sub(r'\s*\[S\d+\]', '', body_part)
+    body_part = re.sub(r'\s*\[待核实[^\]]*\]', '', body_part)
+
+    combined = body_part + ref_part
+    lines = []
+    for line in combined.splitlines():
+        cleaned = re.sub(r'^\s*#{1,6}\s*', '', line)
+        cleaned = re.sub(r'\*{1,3}(.*?)\*{1,3}', r'\1', cleaned)
+        cleaned = re.sub(r'_{1,3}(.*?)_{1,3}', r'\1', cleaned)
+        cleaned = re.sub(r'^\s*\*\s+', '- ', cleaned)
+        cleaned = cleaned.strip()
+        if (cleaned.startswith('"') and cleaned.endswith('"')) or (
+            cleaned.startswith('“') and cleaned.endswith('”')
+        ):
+            cleaned = cleaned[1:-1].strip()
+        lines.append(cleaned)
+
+    cleaned_body = '\n'.join(lines)
+    cleaned_body = re.sub(r'\n{3,}', '\n\n', cleaned_body)
+    return cleaned_body.strip()
+
+
 PAGES = ['🔎 Tìm tin', '📚 Thư viện nguồn', '✍️ Soạn & duyệt', '🗂️ Kho bài & xuất bản', '🗺️ Hình & bản đồ']
 PRIORITY = [
     'vanban.chinhphu.vn',
@@ -133,6 +138,39 @@ SEARCH_PROVIDERS = {
     'Nguồn công khai · không cần khóa': 'public',
     'Tavily API': 'tavily',
 }
+SEARCH_DATE_PRESETS = (
+    '7 ngày gần đây',
+    '30 ngày gần đây',
+    '90 ngày gần đây',
+    '1 năm gần đây',
+    'Tất cả thời gian (Không giới hạn)',
+    'Tùy chọn ngày cụ thể',
+)
+
+
+def apply_search_date_preset():
+    """Update keyed date values before Streamlit creates their input widgets."""
+    preset = st.session_state.get('search_date_preset')
+    days_back = {
+        '7 ngày gần đây': 6,
+        '30 ngày gần đây': 29,
+        '90 ngày gần đây': 89,
+        '1 năm gần đây': 365,
+    }
+    today = today_vn()
+    if preset == SEARCH_DATE_PRESETS[4]:
+        start = date(2000, 1, 1)
+    elif preset in days_back:
+        start = today - timedelta(days=days_back[preset])
+    else:
+        return
+    st.session_state['search_start'] = start
+    st.session_state['search_end'] = today
+
+
+def use_custom_search_dates():
+    """Manual date edits remain authoritative across unrelated rerenders."""
+    st.session_state['search_date_preset'] = SEARCH_DATE_PRESETS[-1]
 
 
 def jump(page):
@@ -206,6 +244,12 @@ def on_search_query_change():
 
 def source_connection_details(diagnostics):
     """Show endpoint failures without labelling a partly readable publisher offline."""
+    if diagnostics.get('archive_pages_attempted'):
+        st.caption(
+            f'Kho lưu trữ: đã đọc {diagnostics.get("archive_pages_read", 0)}/'
+            f'{diagnostics["archive_pages_attempted"]} trang theo khoảng ngày đã chọn. '
+            'Ngày đăng của từng bài vẫn được đối chiếu tại bản gốc.'
+        )
     attempted = diagnostics.get('providers_attempted') or []
     succeeded = set(diagnostics.get('providers_succeeded') or [])
     failures = {
@@ -278,43 +322,43 @@ def search_page(sources):
     default_start, default_end = default_date_range()
     st.session_state.setdefault('search_start', default_start)
     st.session_state.setdefault('search_end', default_end)
+    st.session_state.setdefault(
+        'search_date_preset',
+        SEARCH_DATE_PRESETS[0]
+        if (st.session_state['search_start'], st.session_state['search_end']) == (default_start, default_end)
+        else SEARCH_DATE_PRESETS[-1],
+    )
     st.session_state.setdefault('search_sites', [d for d in PRIORITY if d in DOMAINS])
 
     today = today_vn()
     col_preset, col_start, col_end = st.columns([1.5, 1, 1])
-    preset_choice = col_preset.selectbox(
+    col_preset.selectbox(
         'Khoảng thời gian',
-        [
-            '7 ngày gần đây',
-            '30 ngày gần đây',
-            '90 ngày gần đây',
-            '1 năm gần đây',
-            'Tất cả thời gian (Không giới hạn)',
-            'Tùy chọn ngày cụ thể',
-        ],
+        SEARCH_DATE_PRESETS,
         key='search_date_preset',
+        on_change=apply_search_date_preset,
     )
-    if preset_choice == '7 ngày gần đây':
-        preset_start = today - timedelta(days=6)
-        preset_end = today
-    elif preset_choice == '30 ngày gần đây':
-        preset_start = today - timedelta(days=29)
-        preset_end = today
-    elif preset_choice == '90 ngày gần đây':
-        preset_start = today - timedelta(days=89)
-        preset_end = today
-    elif preset_choice == '1 năm gần đây':
-        preset_start = today - timedelta(days=365)
-        preset_end = today
-    elif preset_choice == 'Tất cả thời gian (Không giới hạn)':
-        preset_start = date(2000, 1, 1)
-        preset_end = today
-    else:
-        preset_start = st.session_state.get('search_start', default_start)
-        preset_end = st.session_state.get('search_end', default_end)
-
-    start = col_start.date_input('Từ ngày', value=preset_start, max_value=today, key='search_start')
-    end = col_end.date_input('Đến ngày', value=preset_end, max_value=today, key='search_end')
+    start = col_start.date_input(
+        'Từ ngày',
+        value=None,
+        min_value=date(1900, 1, 1),
+        max_value=today,
+        key='search_start',
+        on_change=use_custom_search_dates,
+    )
+    end = col_end.date_input(
+        'Đến ngày',
+        value=None,
+        min_value=date(1900, 1, 1),
+        max_value=today,
+        key='search_end',
+        on_change=use_custom_search_dates,
+    )
+    if isinstance(start, date) and isinstance(end, date) and start <= end:
+        st.caption(
+            f'Khoảng đang chọn: {start:%d/%m/%Y} → {end:%d/%m/%Y} · '
+            f'{(end - start).days + 1} ngày lịch · Asia/Ho_Chi_Minh.'
+        )
 
     col_sites, col_btn1, col_btn2 = st.columns([3, 1, 1])
     with col_btn1:
@@ -333,7 +377,9 @@ def search_page(sources):
         st.session_state.setdefault('search_sites', [d for d in PRIORITY if d in DOMAINS])
         sites = st.multiselect('Nguồn tìm kiếm', DOMAINS, key='search_sites')
     st.caption(
-        'Asia/Ho_Chi_Minh · 7 ngày lịch mặc định, bao gồm hôm nay. Chỉ ngày đăng gốc có chứng cứ mới được tính trong khoảng ngày; ngày sửa bài và ngày ban hành luật được tách riêng.'
+        'Mặc định 7 ngày lịch; bạn có thể chọn 30 ngày hoặc khoảng ngày khác. '
+        'Chỉ ngày đăng gốc có chứng cứ mới được tính trong khoảng đã chọn; '
+        'ngày sửa bài và ngày ban hành luật được tách riêng.'
     )
     st.session_state.setdefault('search_provider', next(iter(SEARCH_PROVIDERS)))
     provider_label = st.selectbox('Nguồn tìm kiếm', list(SEARCH_PROVIDERS), key='search_provider')
@@ -440,7 +486,11 @@ def search_page(sources):
             'Xác minh ngày đăng không có nghĩa là các luận điểm hoặc hiệu lực pháp luật đã được duyệt.'
         )
         if not clusters:
-            if diagnostics.get('failed_sources') and not diagnostics.get('providers_succeeded'):
+            if (
+                diagnostics.get('failed_sources')
+                and not diagnostics.get('providers_succeeded')
+                and not diagnostics.get('archive_pages_read')
+            ):
                 st.warning(
                     'Chưa truy cập được dữ liệu từ các nguồn đã chọn; chưa thể kết luận không có tin phù hợp. '
                     'Thử lại, thêm nguồn khác, bổ sung URL gốc để đối chiếu thủ công hoặc dùng Tavily nếu đã có khóa.'
@@ -475,9 +525,17 @@ def search_page(sources):
     st.divider()
     with st.expander('＋ Thêm URL bài viết hoặc nguồn mới vào thư viện', expanded=not sources):
         with st.form('add_source'):
-            url = st.text_input('URL bài viết / nguồn', placeholder='https://... (dán bất kỳ link bài viết nào)')
-            title = st.text_input('Tên nguồn (tùy chọn)', placeholder='Để trống sẽ tự động trích xuất tiêu đề từ trang web')
-            custom_text = st.text_area('Nội dung trích đoạn (tùy chọn)', placeholder='Dán nội dung bài viết nếu trang có tường lửa / không cho đọc tự động', height=100)
+            url = st.text_input(
+                'URL bài viết / nguồn', placeholder='https://... (dán bất kỳ link bài viết nào)'
+            )
+            title = st.text_input(
+                'Tên nguồn (tùy chọn)', placeholder='Để trống sẽ tự động trích xuất tiêu đề từ trang web'
+            )
+            custom_text = st.text_area(
+                'Nội dung trích đoạn (tùy chọn)',
+                placeholder='Dán nội dung bài viết nếu trang có tường lửa / không cho đọc tự động',
+                height=100,
+            )
             submit = st.form_submit_button('Lưu vào Thư viện', type='primary')
         if submit:
             try:
@@ -801,8 +859,12 @@ def ai_connection_panel():
                 st.session_state['ai_model'] = config['model']
                 st.session_state['_ai_form_revision'] = config['revision']
             with st.form('ai_connection_settings', clear_on_submit=True):
-                key = st.text_input('Khóa API mới (Google Gemini hoặc AI Box)', type='password', key='ai_aibox_key')
-                model = st.text_input('Model AI', key='ai_model', placeholder='gemini-2.5-flash hoặc deepseek-v4.1-flash')
+                key = st.text_input(
+                    'Khóa API mới (Google Gemini hoặc AI Box)', type='password', key='ai_aibox_key'
+                )
+                model = st.text_input(
+                    'Model AI', key='ai_model', placeholder='gemini-2.5-flash hoặc deepseek-v4.1-flash'
+                )
                 st.caption(
                     '• Lấy khóa miễn phí tại [aistudio.google.com](https://aistudio.google.com/apikey).\n'
                     '• Model khuyên dùng: gemini-2.5-flash hoặc gemini-1.5-flash.'
@@ -812,9 +874,13 @@ def ai_connection_panel():
                 try:
                     raw_key = key.strip()
                     if raw_key.startswith('sk-'):
-                        saved_config = save_ai_settings(aibox_key=raw_key or None, model=model, provider='aibox')
+                        saved_config = save_ai_settings(
+                            aibox_key=raw_key or None, model=model, provider='aibox'
+                        )
                     else:
-                        saved_config = save_ai_settings(gemini_key=raw_key or None, model=model, provider='gemini')
+                        saved_config = save_ai_settings(
+                            gemini_key=raw_key or None, model=model, provider='gemini'
+                        )
                     st.session_state['_ai_settings_notice'] = (
                         'Đã lưu cấu hình Google Gemini. Bấm Kiểm tra kết nối AI; không cần khởi động lại.'
                         if saved_config['configured']
@@ -833,9 +899,7 @@ def ai_connection_panel():
         if refresh.button('Đọc lại cấu hình AI', key='reload_ai_settings', use_container_width=True):
             reload_local_settings()
             st.rerun()
-        st.caption(
-            'Kiểm tra kết nối gửi một yêu cầu API nhỏ tới Google Gemini.'
-        )
+        st.caption('Kiểm tra kết nối gửi một yêu cầu API nhỏ tới Google Gemini.')
         if probe.button(
             'Kiểm tra kết nối AI',
             key='check_ai_connection',
@@ -1294,7 +1358,9 @@ def visual_page():
             except Exception as exc:
                 st.error(error_text(exc))
     with st.expander('Tạo ảnh minh họa AI (AI Image Generator)', expanded=True):
-        st.caption('Sinh ảnh minh họa theo mô tả văn bản bằng AI (hoàn toàn miễn phí, phong cách chân thực/báo chí).')
+        st.caption(
+            'Sinh ảnh minh họa theo mô tả văn bản bằng AI (hoàn toàn miễn phí, phong cách chân thực/báo chí).'
+        )
         with st.form('ai_image_form'):
             img_prompt = st.text_area(
                 'Mô tả ảnh cần tạo (Prompt - tiếng Việt, tiếng Anh hoặc tiếng Trung)',
@@ -1381,6 +1447,7 @@ def main():
         'search_query',
         'search_start',
         'search_end',
+        'search_date_preset',
         'search_sites',
         'search_category',
         'search_preset_pill',
